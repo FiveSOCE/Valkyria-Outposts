@@ -144,6 +144,7 @@ public final class OutpostGuiService {
                 armed ? "Click again within 10 seconds to permanently delete." : "First click arms deletion.",
                 "This does not alter the world selection itself."));
 
+        if (outpost.channel().equalsIgnoreCase("loot")) inventory.setItem(22, item(Material.CHEST, "Loot Table", "Configure reward items and maximum drops."));
         inventory.setItem(49, item(Material.ARROW, "Back"));
         player.openInventory(inventory);
     }
@@ -156,7 +157,7 @@ public final class OutpostGuiService {
                 Component.text("Choose Channel - " + id));
         fill(inventory);
 
-        int[] slots = {10,12,14,16,28};
+        int[] slots = {10,12,14,16,28,30};
         for (int i = 0; i < MiraOutpostsPlugin.CHANNELS.size(); i++) {
             MiraOutpostsPlugin.ChannelExample channel = MiraOutpostsPlugin.CHANNELS.get(i);
             inventory.setItem(slots[i], item(channel.icon(), channel.name(),
@@ -172,6 +173,39 @@ public final class OutpostGuiService {
                 "A custom ID only has an effect if another plugin consumes it."));
         inventory.setItem(49, item(Material.ARROW, "Back"));
         player.openInventory(inventory);
+    }
+
+    public void openLoot(Player player, String id) {
+        if (!player.hasPermission("miraoutposts.admin") || plugin.outpostInternal(id) == null) return;
+        Inventory inventory = Bukkit.createInventory(new LootHolder(id), 36, Component.text("Loot KOTH - " + id));
+        List<ItemStack> rewards = plugin.lootItems(id);
+        for (int i = 0; i < Math.min(27, rewards.size()); i++) inventory.setItem(i, rewards.get(i));
+        inventory.setItem(27, item(Material.RED_DYE, "Decrease Maximum"));
+        inventory.setItem(29, item(Material.PAPER, "Maximum: " + plugin.lootMaximum(id)));
+        inventory.setItem(31, item(Material.LIME_DYE, "Increase Maximum"));
+        inventory.setItem(35, item(Material.ARROW, "Save and Back"));
+        player.openInventory(inventory);
+    }
+
+    void editLoot(Player player, LootHolder holder, Inventory inventory, int slot, ItemStack source) {
+        if (!player.hasPermission("miraoutposts.admin")) return;
+        int maximum = plugin.lootMaximum(holder.id());
+        if (slot >= 0 && slot < 27) inventory.setItem(slot, source == null || source.getType().isAir() ? null : source.clone());
+        else if (slot == 27) maximum = Math.max(1, maximum - 1);
+        else if (slot == 31) maximum = Math.min(64, maximum + 1);
+        else if (slot != 35) return;
+        List<ItemStack> rewards = new ArrayList<>();
+        for (int i = 0; i < 27; i++) {
+            ItemStack reward = inventory.getItem(i);
+            if (reward != null && !reward.getType().isAir()) rewards.add(reward.clone());
+        }
+        plugin.saveLoot(holder.id(), rewards, maximum, player);
+        inventory.setItem(29, item(Material.PAPER, "Maximum: " + maximum));
+        if (slot == 35) Bukkit.getScheduler().runTask(plugin, () -> openEditor(player, holder.id()));
+    }
+
+    public record LootHolder(String id) implements InventoryHolder {
+        @Override public Inventory getInventory() { return null; }
     }
 
     public void openSchedule(Player player, String id) {
@@ -241,7 +275,7 @@ public final class OutpostGuiService {
     }
 
     String channelAt(int rawSlot) {
-        int[] slots = {10,12,14,16,28};
+        int[] slots = {10,12,14,16,28,30};
         for (int i = 0; i < slots.length; i++) {
             if (slots[i] == rawSlot && i < MiraOutpostsPlugin.CHANNELS.size()) {
                 return MiraOutpostsPlugin.CHANNELS.get(i).id();
