@@ -29,7 +29,8 @@ public class MiraOutpostsPlugin extends JavaPlugin {
             new ChannelExample("mob_drops", Material.ROTTEN_FLESH, "Mob drops", "Multiplier channel for mob-drop rewards."),
             new ChannelExample("shop_sell", Material.EMERALD, "Shop sell value", "Used by shop/economy integrations."),
             new ChannelExample("crate_chance", Material.TRIPWIRE_HOOK, "Crate chance", "Multiplier channel for crate chance integrations."),
-            new ChannelExample("spawner_rate", Material.SPAWNER, "Spawner production", "Used by MiraSpawners production.")
+            new ChannelExample("spawner_rate", Material.SPAWNER, "Spawner production", "Used by MiraSpawners production."),
+            new ChannelExample("loot", Material.CHEST, "Loot KOTH", "Physical loot fountain on capture; no ongoing multiplier.")
     );
 
     private final Map<String, Outpost> outposts = new LinkedHashMap<>();
@@ -194,7 +195,8 @@ public class MiraOutpostsPlugin extends JavaPlugin {
             if (factionsPresent.isEmpty()) {
                 if (resetEmpty) captures.remove(outpost.id());
                 audioStates.put(outpost.id(), "EMPTY");
-                barState = new BarState("UNCLAIMED", BarColor.WHITE, 0D);
+                barState = outpost.ownerId() == null ? new BarState("UNCLAIMED", BarColor.WHITE, 0D)
+                        : new BarState("CONTROLLED BY " + outpost.ownerName(), BarColor.GREEN, 1D);
             } else if (factionsPresent.size() > 1) {
                 if (resetContested) captures.remove(outpost.id());
                 String previousAudioState = audioStates.put(outpost.id(), "CONTESTED");
@@ -467,7 +469,8 @@ public class MiraOutpostsPlugin extends JavaPlugin {
                 "factionName", capture.factionName(),
                 "previousOwner", previous.ownerId() == null ? "unclaimed" : previous.ownerId().toString()));
 
-        dispatchCaptureRewards(captured, previous, capture);
+        if (captured.channel().equalsIgnoreCase("loot")) releaseLoot(captured);
+        else dispatchCaptureRewards(captured, previous, capture);
 
         broadcast("&e&l" + capture.factionName()
                 + " &7Has captured &a&l" + captured.id()
@@ -479,6 +482,53 @@ public class MiraOutpostsPlugin extends JavaPlugin {
         if (presentationAt != null) {
             CosmeticsBridge.playVisualNearby(presentationAt, "outpost_captured", 64.0D);
             CosmeticsBridge.playAudioGlobal("outpost_captured", presentationAt);
+        }
+    }
+
+    private String lootPath(String id) { return "loot-koth." + id.replace(".", "_dot_"); }
+
+    List<org.bukkit.inventory.ItemStack> lootItems(String id) {
+        List<org.bukkit.inventory.ItemStack> result = new ArrayList<>();
+        for (Object value : getConfig().getList(lootPath(id) + ".items", List.of())) {
+            if (value instanceof org.bukkit.inventory.ItemStack item && !item.getType().isAir()) result.add(item.clone());
+        }
+        return result;
+    }
+
+    int lootMaximum(String id) {
+        return Math.max(1, Math.min(64, getConfig().getInt(lootPath(id) + ".maximum", 8)));
+    }
+
+    void saveLoot(String id, List<org.bukkit.inventory.ItemStack> items, int maximum, Player actor) {
+        if (!actor.hasPermission("miraoutposts.admin") || !outposts.containsKey(id)) return;
+        getConfig().set(lootPath(id) + ".items", items.stream().limit(27).map(org.bukkit.inventory.ItemStack::clone).toList());
+        getConfig().set(lootPath(id) + ".maximum", Math.max(1, Math.min(64, maximum)));
+        saveConfig();
+        audit("OUTPOST_LOOT_CHANGED", actor, outposts.get(id), Map.of("entries", Integer.toString(items.size()), "maximum", Integer.toString(maximum)));
+    }
+
+    private void releaseLoot(Outpost outpost) {
+        List<org.bukkit.inventory.ItemStack> table = lootItems(outpost.id());
+        if (table.isEmpty()) return;
+        Location origin = outpostPresentationLocation(outpost);
+        if (origin == null) return;
+        int count = java.util.concurrent.ThreadLocalRandom.current().nextInt(1, lootMaximum(outpost.id()) + 1);
+        UUID owner = outpost.ownerId();
+        for (int i = 0; i < count; i++) {
+            final var reward = table.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(table.size())).clone();
+            Bukkit.getScheduler().runTaskLater(this, () -> {
+                Outpost current = outposts.get(outpost.id());
+                if (current == null || !current.running() || !Objects.equals(owner, current.ownerId()) || !current.channel().equalsIgnoreCase("loot")) return;
+                World world = origin.getWorld();
+                if (world == null || !world.isChunkLoaded(origin.getBlockX() >> 4, origin.getBlockZ() >> 4)) return;
+                var random = java.util.concurrent.ThreadLocalRandom.current();
+                world.dropItem(origin.clone().add(0, 0.4, 0), reward, item -> {
+                    double angle = random.nextDouble(Math.PI * 2);
+                    double speed = random.nextDouble(0.12, 0.48);
+                    item.setVelocity(new org.bukkit.util.Vector(Math.cos(angle) * speed, random.nextDouble(0.65, 1.05), Math.sin(angle) * speed));
+                    item.setPickupDelay(20);
+                });
+            }, i * 3L);
         }
     }
 
@@ -534,7 +584,7 @@ public class MiraOutpostsPlugin extends JavaPlugin {
         double result = 1D;
         double maximum = Math.max(1D, getConfig().getDouble("api.max-effective-multiplier", 1000D));
         for (Outpost outpost : outposts.values()) {
-            if (!outpost.running()) continue;
+            if (!outpost.running() || outpost.channel().equalsIgnoreCase("loot")) continue;
             if (!factionId.equals(outpost.ownerId()) || !outpost.channel().equalsIgnoreCase(channel)) continue;
             result = safeMultiply(result, outpost.multiplier(), maximum);
         }
@@ -672,6 +722,7 @@ public class MiraOutpostsPlugin extends JavaPlugin {
     }
 
     private String rewardLabel(Outpost outpost) {
+        if (outpost.channel().equalsIgnoreCase("loot")) return "a loot fountain";
         ChannelExample example = CHANNELS.stream()
                 .filter(channel -> channel.id().equalsIgnoreCase(outpost.channel()))
                 .findFirst()
