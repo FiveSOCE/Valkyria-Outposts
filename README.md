@@ -9,7 +9,7 @@ FAWE-defined scheduled faction capture events with GUI administration and live b
 | **Paper 1.18.2** | 17 | `MiraOutposts_1.18.2.jar` | [Download 1.18.2 JAR](https://github.com/FiveSOCE/Valkyria-Outposts/releases/download/dev-1.18.2/MiraOutposts_1.18.2.jar) |
 | **Paper 1.21.11–26.3** | Java 21 baseline; Paper 26.3 requires Java 25 | `ValkyriaOutposts_1.21.11-26.3.jar` | [Download modern JAR](https://github.com/FiveSOCE/Valkyria-Outposts/releases/download/valkyria-modern-1.21.11-26.3/ValkyriaOutposts_1.21.11-26.3.jar) |
 
-**Build status:** Modern build passed ([CI run 46872078885](https://github.com/FiveSOCE/Valkyria-Outposts/actions/runs/46872078885)), source `aa18cee24d2ccac609aef09af3c74ac39e7f5415`. Published JAR SHA-256: `212986f068aa13b20792d4f2f261ff352233141feeb054aa9bc56ad620c989eb`. In-game testing remains outstanding.
+**Build status:** Updated modern release published by [CI run 47574949931](https://github.com/FiveSOCE/Valkyria-Outposts/actions/runs/47574949931), source `35c1623`. In-game testing remains outstanding.
 
 **Installation:** Back up plugin data, remove older JAR copies and install only the build matching your server. Never install both builds together.
 
