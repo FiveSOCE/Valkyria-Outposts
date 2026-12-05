@@ -24,7 +24,8 @@ public final class OutpostGuiListener implements Listener {
         if (!(holder instanceof OutpostGuiService.MainHolder)
                 && !(holder instanceof OutpostGuiService.EditorHolder)
                 && !(holder instanceof OutpostGuiService.ChannelHolder)
-                && !(holder instanceof OutpostGuiService.ScheduleHolder)) {
+                && !(holder instanceof OutpostGuiService.ScheduleHolder)
+                && !(holder instanceof OutpostGuiService.LootHolder)) {
             return;
         }
 
@@ -32,7 +33,10 @@ public final class OutpostGuiListener implements Listener {
         int raw = event.getRawSlot();
         if (raw < 0 || raw >= event.getView().getTopInventory().getSize()) return;
 
-        if (holder instanceof OutpostGuiService.MainHolder main) {
+        if (holder instanceof OutpostGuiService.LootHolder loot) {
+            if (event.getClick() != org.bukkit.event.inventory.ClickType.LEFT && event.getClick() != org.bukkit.event.inventory.ClickType.RIGHT) return;
+            gui.editLoot(player, loot, event.getView().getTopInventory(), raw, event.getClick() == org.bukkit.event.inventory.ClickType.RIGHT ? null : event.getCursor());
+        } else if (holder instanceof OutpostGuiService.MainHolder main) {
             handleMain(player, main, raw);
         } else if (holder instanceof OutpostGuiService.EditorHolder editor) {
             handleEditor(player, editor, raw);
@@ -112,6 +116,7 @@ public final class OutpostGuiListener implements Listener {
             case 14 -> gui.openChannels(player, id);
             case 16 -> gui.prompt(player, OutpostGuiService.InputType.MULTIPLIER, id,
                     "&eType the new reward multiplier.");
+            case 22 -> Bukkit.getScheduler().runTask(gui.plugin(), () -> gui.openLoot(player, id));
             case 28 -> {
                 if (gui.plugin().startOutpost(id, false, player)) gui.plugin().msg(player, "&aOutpost started.");
                 else gui.plugin().msg(player, "&eThat outpost is already running.");
@@ -141,6 +146,7 @@ public final class OutpostGuiListener implements Listener {
     }
 
     private void handleChannel(Player player, OutpostGuiService.ChannelHolder holder, int raw) {
+        if (!player.hasPermission("miraoutposts.admin")) return;
         if (raw == 49) {
             gui.openEditor(player, holder.id());
             return;
@@ -184,7 +190,8 @@ public final class OutpostGuiListener implements Listener {
         if (holder instanceof OutpostGuiService.MainHolder
                 || holder instanceof OutpostGuiService.EditorHolder
                 || holder instanceof OutpostGuiService.ChannelHolder
-                || holder instanceof OutpostGuiService.ScheduleHolder) {
+                || holder instanceof OutpostGuiService.ScheduleHolder
+                || holder instanceof OutpostGuiService.LootHolder) {
             event.setCancelled(true);
         }
     }
