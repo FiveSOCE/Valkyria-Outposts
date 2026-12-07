@@ -6,11 +6,12 @@ api-version: '1.21'
 author: FiveSOCE
 description: FAWE-defined scheduled faction capture events with GUI administration and live boss bars.
 depend: [MiraCore, MiraFactions, FastAsyncWorldEdit]
-softdepend: [MiraBoosters, MiraCosmetics]
+softdepend: [MiraBoosters, MiraCosmetics, Essentials]
 commands:
   outpost:
+    aliases: [o]
     description: Open and manage ValkyriaOutposts
-    usage: /outpost [gui|info <id>|start <id>|stop <id>|rotate]
+    usage: /outpost [north|south|east|west|gui|info <id>|start <id>|stop <id>|rotate|reload]
     permission: miraoutposts.use
 permissions:
   miraoutposts.use:
