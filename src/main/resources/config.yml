@@ -1,6 +1,5 @@
 capture:
-  reset-when-empty: true
-  reset-when-contested: true
+  protection-seconds: 30
 
 defaults:
   capture-seconds: 30
@@ -32,10 +31,28 @@ rotation:
   random-order: false
   outposts: []
 
-# Capture-time functional hooks. The ongoing held reward remains the outpost channel/multiplier.
+# Capture-time functional hooks. Ongoing rewards can be overridden per outpost below.
 # Commands run once when ownership changes and support:
 # %outpost%, %faction%, %faction_id%, %previous_owner%
 rewards:
   capture-commands:
     default: []
     outposts: {}
+
+# Per-outpost overrides. Existing GUI settings remain the fallback.
+# Use the exact channel IDs consumed by the existing integrations.
+outpost-settings: {}
+# Example:
+# outpost-settings:
+#   north:
+#     capture-seconds: 120
+#     protection-seconds: 30
+#     rewards:
+#       xp: 1.5
+#       spawner_rate: 1.25
+#       shop_sell: 1.1
+warps:
+  north: north
+  south: south
+  east: east
+  west: west
