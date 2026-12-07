@@ -35,6 +35,7 @@ public class MiraOutpostsPlugin extends JavaPlugin {
 
     private final Map<String, Outpost> outposts = new LinkedHashMap<>();
     private final Map<String, Capture> captures = new HashMap<>();
+    private final Map<String, Long> protectedUntil = new HashMap<>();
     private final Map<String, BossBar> bossBars = new HashMap<>();
     private final Map<String, String> audioStates = new HashMap<>();
 
@@ -113,6 +114,20 @@ public class MiraOutpostsPlugin extends JavaPlugin {
             return true;
         }
 
+        if (args.length == 1 && List.of("north","south","east","west").contains(args[0].toLowerCase(Locale.ROOT))) {
+            String direction = args[0].toLowerCase(Locale.ROOT);
+            String warp = getConfig().getString("warps."+direction,direction);
+            if (warp == null || !warp.matches("[A-Za-z0-9_-]{1,64}") || !Bukkit.getPluginManager().isPluginEnabled("Essentials")) {
+                msg(player,"&cOutpost warp unavailable."); return true;
+            }
+            // Dispatch through the normal player command pipeline (including combat checks).
+            player.chat("/essentials:warp "+warp);
+            return true;
+        }
+        if (args.length == 1 && args[0].equalsIgnoreCase("reload") && player.hasPermission("miraoutposts.admin")) {
+            reloadConfig();
+            msg(player,"&aOutpost configuration reloaded."); return true;
+        }
         if (args[0].equalsIgnoreCase("info") && args.length >= 2) {
             Outpost outpost = outposts.get(sanitizeId(args[1]));
             if (outpost == null) {
@@ -146,8 +161,8 @@ public class MiraOutpostsPlugin extends JavaPlugin {
     public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
                                       @NotNull String alias, @NotNull String[] args) {
         if (args.length == 1) {
-            List<String> values = new ArrayList<>(List.of("gui", "info"));
-            if (sender.hasPermission("miraoutposts.admin")) values.addAll(List.of("start", "stop", "rotate"));
+            List<String> values = new ArrayList<>(List.of("gui", "info", "north", "south", "east", "west"));
+            if (sender.hasPermission("miraoutposts.admin")) values.addAll(List.of("start", "stop", "rotate", "reload"));
             return complete(args[0], values);
         }
         if (args.length == 2 && List.of("info", "start", "stop").contains(args[0].toLowerCase(Locale.ROOT))) {
@@ -162,7 +177,7 @@ public class MiraOutpostsPlugin extends JavaPlugin {
         processSchedules(now);
 
         boolean resetEmpty = getConfig().getBoolean("capture.reset-when-empty", true);
-        boolean resetContested = getConfig().getBoolean("capture.reset-when-contested", true);
+
 
         for (Outpost outpost : new ArrayList<>(outposts.values())) {
             if (!outpost.running()) {
@@ -178,7 +193,7 @@ public class MiraOutpostsPlugin extends JavaPlugin {
 
             List<Player> inside = new ArrayList<>();
             for (Player player : world.getPlayers()) {
-                if (!player.isDead() && outpost.contains(player.getLocation())) inside.add(player);
+                if (!player.isDead() && player.getGameMode() != GameMode.SPECTATOR && player.getGameMode() != GameMode.CREATIVE && outpost.contains(player.getLocation())) inside.add(player);
             }
 
             Map<UUID, String> factionsPresent = new LinkedHashMap<>();
@@ -191,18 +206,27 @@ public class MiraOutpostsPlugin extends JavaPlugin {
 
             Capture current = captures.get(outpost.id());
             BarState barState;
-
+            int required = captureDuration(outpost);
+            if (current != null && !factionsPresent.containsKey(current.factionId())) {
+                captures.remove(outpost.id()); current = null;
+            }
+            long protection = protectedUntil.getOrDefault(outpost.id(),0L)-now;
+            if (protection > 0 && outpost.ownerId()!=null) {
+                captures.remove(outpost.id());
+                updateBossBar(outpost,inside,new BarState("CONTROLLED BY "+outpost.ownerName()+" | PROTECTED "+((protection+999)/1000)+"s",BarColor.GREEN,1D));
+                continue;
+            }
             if (factionsPresent.isEmpty()) {
                 if (resetEmpty) captures.remove(outpost.id());
                 audioStates.put(outpost.id(), "EMPTY");
                 barState = outpost.ownerId() == null ? new BarState("UNCLAIMED", BarColor.WHITE, 0D)
                         : new BarState("CONTROLLED BY " + outpost.ownerName(), BarColor.GREEN, 1D);
             } else if (factionsPresent.size() > 1) {
-                if (resetContested) captures.remove(outpost.id());
+                // Keep progress only while the original capturing faction remains present.
                 String previousAudioState = audioStates.put(outpost.id(), "CONTESTED");
                 playOutpostAudioGlobal(outpost, "CONTESTED".equals(previousAudioState)
                         ? "outpost_contested_pulse" : "outpost_contested");
-                barState = new BarState("CONTESTED", BarColor.RED, 1D);
+                barState = new BarState("CONTESTED"+(current==null?"":" | "+current.seconds()+"/"+required+"s"), BarColor.RED, current==null?0D:Math.min(1D,(double)current.seconds()/required));
             } else {
                 UUID factionId = factionsPresent.keySet().iterator().next();
                 String factionName = factionsPresent.get(factionId);
@@ -219,12 +243,12 @@ public class MiraOutpostsPlugin extends JavaPlugin {
                     audioStates.put(outpost.id(), "CAPTURING");
                     Capture progressed = new Capture(current.factionId(), current.factionName(), current.seconds() + 1);
                     captures.put(outpost.id(), progressed);
-                    double progress = Math.min(1D, (double) progressed.seconds() / outpost.captureSeconds());
+                    double progress = Math.min(1D, (double) progressed.seconds() / required);
                     barState = new BarState(factionName + " CAPTURING "
-                            + progressed.seconds() + "/" + outpost.captureSeconds() + "s",
+                            + progressed.seconds() + "/" + required + "s",
                             BarColor.YELLOW, progress);
 
-                    if (progressed.seconds() >= outpost.captureSeconds()) {
+                    if (progressed.seconds() >= required) {
                         completeCapture(outpost, progressed);
                         Outpost updated = outposts.get(outpost.id());
                         barState = new BarState("CONTROLLED BY " + progressed.factionName(), BarColor.GREEN, 1D);
@@ -262,7 +286,7 @@ public class MiraOutpostsPlugin extends JavaPlugin {
         long next = current.scheduleIntervalSeconds() > 0L
                 ? now + current.scheduleIntervalSeconds() * 1000L : 0L;
 
-        Outpost updated = current.withRuntime(true, null, null, next, scheduledStop);
+        Outpost updated = current.withRuntime(true, current.ownerId(), current.ownerName(), next, scheduledStop);
         outposts.put(id, updated);
         captures.remove(id);
         save();
@@ -459,6 +483,7 @@ public class MiraOutpostsPlugin extends JavaPlugin {
         Outpost captured = previous.withOwner(capture.factionId(), capture.factionName());
         outposts.put(previous.id(), captured);
         captures.remove(previous.id());
+        protectedUntil.put(previous.id(),System.currentTimeMillis()+Math.max(0,Math.min(3600,getConfig().getLong("outpost-settings."+previous.id()+".protection-seconds",getConfig().getLong("capture.protection-seconds",30))))*1000L);
         save();
 
         Bukkit.getPluginManager().callEvent(new OutpostCapturedEvent(
@@ -512,10 +537,10 @@ public class MiraOutpostsPlugin extends JavaPlugin {
         if (table.isEmpty()) return;
         Location origin = outpostPresentationLocation(outpost);
         if (origin == null) return;
-        int count = java.util.concurrent.ThreadLocalRandom.current().nextInt(1, lootMaximum(outpost.id()) + 1);
+        int count = table.size();
         UUID owner = outpost.ownerId();
         for (int i = 0; i < count; i++) {
-            final var reward = table.get(java.util.concurrent.ThreadLocalRandom.current().nextInt(table.size())).clone();
+            final var reward = table.get(i).clone();
             Bukkit.getScheduler().runTaskLater(this, () -> {
                 Outpost current = outposts.get(outpost.id());
                 if (current == null || !current.running() || !Objects.equals(owner, current.ownerId()) || !current.channel().equalsIgnoreCase("loot")) return;
@@ -584,9 +609,8 @@ public class MiraOutpostsPlugin extends JavaPlugin {
         double result = 1D;
         double maximum = Math.max(1D, getConfig().getDouble("api.max-effective-multiplier", 1000D));
         for (Outpost outpost : outposts.values()) {
-            if (!outpost.running() || outpost.channel().equalsIgnoreCase("loot")) continue;
-            if (!factionId.equals(outpost.ownerId()) || !outpost.channel().equalsIgnoreCase(channel)) continue;
-            result = safeMultiply(result, outpost.multiplier(), maximum);
+            if (!outpost.running() || !factionId.equals(outpost.ownerId())) continue;
+            result = safeMultiply(result, rewards(outpost).getOrDefault(channel.toLowerCase(Locale.ROOT),1D), maximum);
         }
         return result;
     }
@@ -661,20 +685,20 @@ public class MiraOutpostsPlugin extends JavaPlugin {
     }
 
     private final class OutpostsApiImpl implements OutpostsApi {
-        @Override public Collection<OutpostView> outposts() { return outposts.values().stream().map(MiraOutpostsPlugin::view).toList(); }
-        @Override public Optional<OutpostView> outpost(String id) { return Optional.ofNullable(outposts.get(sanitizeId(id))).map(MiraOutpostsPlugin::view); }
+        @Override public Collection<OutpostView> outposts() { return outposts.values().stream().map(MiraOutpostsPlugin.this::view).toList(); }
+        @Override public Optional<OutpostView> outpost(String id) { return Optional.ofNullable(outposts.get(sanitizeId(id))).map(MiraOutpostsPlugin.this::view); }
         @Override public Optional<CaptureView> capture(String id) {
             String normalized = sanitizeId(id);
             Outpost outpost = outposts.get(normalized);
             Capture capture = captures.get(normalized);
             if (outpost == null || capture == null) return Optional.empty();
-            return Optional.of(new CaptureView(normalized, capture.factionId(), capture.factionName(), capture.seconds(), outpost.captureSeconds()));
+            return Optional.of(new CaptureView(normalized, capture.factionId(), capture.factionName(), capture.seconds(), captureDuration(outpost)));
         }
         @Override public double multiplier(UUID factionId, String channel) { return factionMultiplier(factionId, channel); }
         @Override public double playerMultiplier(UUID player, String channel) { return combinedPlayerMultiplier(player, channel); }
         @Override public List<OutpostView> heldBy(UUID factionId) {
             return outposts.values().stream().filter(o -> factionId != null && factionId.equals(o.ownerId()))
-                    .map(MiraOutpostsPlugin::view).toList();
+                    .map(MiraOutpostsPlugin.this::view).toList();
         }
         @Override public boolean running(String id) {
             Outpost outpost = outposts.get(sanitizeId(id));
@@ -721,7 +745,16 @@ public class MiraOutpostsPlugin extends JavaPlugin {
                 Map.of("active", String.join(",", active), "nextRotationAt", Long.toString(nextRotationAt)));
     }
 
+    private int captureDuration(Outpost o) { return Math.max(5,Math.min(3600,getConfig().getInt("outpost-settings."+o.id()+".capture-seconds",o.captureSeconds()))); }
+    private Map<String,Double> rewards(Outpost o) {
+        var result=new TreeMap<String,Double>();
+        var section=getConfig().getConfigurationSection("outpost-settings."+o.id()+".rewards");
+        if(section==null){if(!o.channel().equalsIgnoreCase("loot"))result.put(o.channel().toLowerCase(Locale.ROOT),o.multiplier());return result;}
+        for(String key:section.getKeys(false)){double value=section.getDouble(key,1D);if(Double.isFinite(value)&&value>=1&&value<=maxMultiplier()&&!key.equalsIgnoreCase("loot"))result.put(sanitizeChannel(key),value);}
+        return result;
+    }
     private String rewardLabel(Outpost outpost) {
+        if (getConfig().isConfigurationSection("outpost-settings."+outpost.id()+".rewards")) { String result=rewards(outpost).entrySet().stream().map(e->"x"+format(e.getValue())+" "+e.getKey()).collect(java.util.stream.Collectors.joining(", ")); return outpost.channel().equalsIgnoreCase("loot")?"a loot fountain"+(result.isEmpty()?"":" and "+result):result.isEmpty()?"no configured boosts":result; }
         if (outpost.channel().equalsIgnoreCase("loot")) return "a loot fountain";
         ChannelExample example = CHANNELS.stream()
                 .filter(channel -> channel.id().equalsIgnoreCase(outpost.channel()))
@@ -731,9 +764,9 @@ public class MiraOutpostsPlugin extends JavaPlugin {
         return "x" + format(outpost.multiplier()) + " " + name;
     }
 
-    private static OutpostView view(Outpost o) {
+    private OutpostView view(Outpost o) {
         return new OutpostView(o.id(), o.world(), o.minX(), o.maxX(), o.minZ(), o.maxZ(),
-                o.captureSeconds(), o.channel(), o.multiplier(), o.ownerId(), o.ownerName(),
+                captureDuration(o), o.channel(), o.multiplier(), o.ownerId(), o.ownerName(),
                 o.running(), o.scheduleIntervalSeconds(), o.scheduledRunSeconds(), o.nextStartAt());
     }
 
@@ -796,6 +829,7 @@ public class MiraOutpostsPlugin extends JavaPlugin {
                 String ownerText = root.getString(base + "owner-id");
                 UUID ownerId = ownerText == null || ownerText.isBlank() ? null : UUID.fromString(ownerText);
 
+                protectedUntil.put(id,root.getLong(base+"protected-until",0L));
                 outposts.put(id, new Outpost(id, world, minX, maxX, minZ, maxZ,
                         captureSeconds, channel, multiplier, ownerId, root.getString(base + "owner-name"),
                         root.getBoolean(base + "running", false),
@@ -823,6 +857,7 @@ public class MiraOutpostsPlugin extends JavaPlugin {
             yaml.set(base + "multiplier", o.multiplier());
             yaml.set(base + "owner-id", o.ownerId() == null ? null : o.ownerId().toString());
             yaml.set(base + "owner-name", o.ownerName());
+            yaml.set(base + "protected-until",protectedUntil.getOrDefault(o.id(),0L));
             yaml.set(base + "running", o.running());
             yaml.set(base + "schedule-interval-seconds", o.scheduleIntervalSeconds());
             yaml.set(base + "scheduled-run-seconds", o.scheduledRunSeconds());
