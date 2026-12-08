@@ -121,7 +121,9 @@ public class MiraOutpostsPlugin extends JavaPlugin {
                 msg(player,"&cOutpost warp unavailable."); return true;
             }
             // Dispatch through the normal player command pipeline (including combat checks).
-            player.chat("/essentials:warp "+warp);
+            var request = new org.bukkit.event.player.PlayerCommandPreprocessEvent(player, "/essentials:warp "+warp);
+            Bukkit.getPluginManager().callEvent(request);
+            if (!request.isCancelled() && request.getMessage().startsWith("/")) Bukkit.dispatchCommand(player,request.getMessage().substring(1));
             return true;
         }
         if (args.length == 1 && args[0].equalsIgnoreCase("reload") && player.hasPermission("miraoutposts.admin")) {
@@ -176,7 +178,6 @@ public class MiraOutpostsPlugin extends JavaPlugin {
         if (rotation != null) rotation.tick(now);
         processSchedules(now);
 
-        boolean resetEmpty = getConfig().getBoolean("capture.reset-when-empty", true);
 
 
         for (Outpost outpost : new ArrayList<>(outposts.values())) {
@@ -217,7 +218,7 @@ public class MiraOutpostsPlugin extends JavaPlugin {
                 continue;
             }
             if (factionsPresent.isEmpty()) {
-                if (resetEmpty) captures.remove(outpost.id());
+                captures.remove(outpost.id());
                 audioStates.put(outpost.id(), "EMPTY");
                 barState = outpost.ownerId() == null ? new BarState("UNCLAIMED", BarColor.WHITE, 0D)
                         : new BarState("CONTROLLED BY " + outpost.ownerName(), BarColor.GREEN, 1D);
