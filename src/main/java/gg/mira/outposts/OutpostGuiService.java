@@ -55,10 +55,10 @@ public final class OutpostGuiService {
             lore.add("State: " + (outpost.running() ? "RUNNING" : "STOPPED"));
             lore.add("Owner: " + (outpost.ownerName() == null ? "Unclaimed" : outpost.ownerName()));
             lore.add("Region: " + outpost.width() + " x " + outpost.depth() + " (" + outpost.area() + " blocks)");
-            lore.add("Channel: " + outpost.channel());
-            lore.add("Multiplier: x" + MiraOutpostsPlugin.format(outpost.multiplier()));
-            lore.add("Capture: " + outpost.captureSeconds() + "s");
-            if (capture != null) lore.add("Capturing: " + capture.factionName() + " " + capture.seconds() + "/" + outpost.captureSeconds() + "s");
+            lore.add("Rewards: " + plugin.rewardLabel(outpost));
+            lore.add("Protection: "+plugin.protectionRemaining(outpost.id())+"s");
+            lore.add("Capture: " + plugin.captureDuration(outpost) + "s");
+            if (capture != null) lore.add("Capturing: " + capture.factionName() + " " + capture.seconds() + "/" + plugin.captureDuration(outpost) + "s");
             lore.add(scheduleLine(outpost));
             lore.add("");
             lore.add("Click to edit.");
@@ -69,7 +69,7 @@ public final class OutpostGuiService {
         if (page > 0) inventory.setItem(45, item(Material.ARROW, "Previous Page"));
         inventory.setItem(47, item(Material.LIME_DYE, "Start All",
                 "Starts every currently stopped outpost.",
-                "Each run begins unclaimed."));
+                "Existing ownership is retained."));
         inventory.setItem(49, item(Material.BARRIER, "Close"));
         inventory.setItem(51, item(Material.RED_DYE, "Stop All",
                 "Stops every currently running outpost.",
@@ -94,7 +94,7 @@ public final class OutpostGuiService {
         inventory.setItem(4, item(outpost.running() ? Material.LIME_CONCRETE : Material.RED_CONCRETE,
                 outpost.id() + " - " + (outpost.running() ? "RUNNING" : "STOPPED"),
                 "Owner: " + (outpost.ownerName() == null ? "Unclaimed" : outpost.ownerName()),
-                "Current channel: " + outpost.channel() + " x" + MiraOutpostsPlugin.format(outpost.multiplier())));
+                "Rewards: " + plugin.rewardLabel(outpost), "Protection remaining: "+plugin.protectionRemaining(id)+"s"));
 
         inventory.setItem(10, item(Material.WOODEN_AXE, "FAWE Region",
                 "World: " + outpost.world(),
@@ -106,23 +106,20 @@ public final class OutpostGuiService {
                 "with your current //pos1 //pos2 selection."));
 
         inventory.setItem(12, item(Material.CLOCK, "Capture Time",
-                outpost.captureSeconds() + " seconds",
+                plugin.captureDuration(outpost) + " seconds",
                 "",
                 "Click and type a new value in chat."));
 
-        inventory.setItem(14, item(Material.HOPPER, "Channel",
-                "Current: " + outpost.channel(),
-                "",
-                "Click to browse all built-in channel examples."));
+        inventory.setItem(14, item(Material.HOPPER, "Reward Channels",
+                plugin.rewardLabel(outpost),
+                "Click to add, edit or remove individual boosts."));
 
-        inventory.setItem(16, item(Material.GOLD_INGOT, "Multiplier",
-                "Current: x" + MiraOutpostsPlugin.format(outpost.multiplier()),
-                "",
-                "Click and type a new multiplier in chat."));
+        inventory.setItem(16, item(Material.GOLD_INGOT, "Custom Reward",
+                "Click and enter channel multiplier.", "Use 0 to remove a channel."));
 
         inventory.setItem(28, item(Material.LIME_DYE, "Start",
                 outpost.running() ? "Already running." : "Start this outpost immediately.",
-                "A new run begins unclaimed."));
+                "Existing ownership is retained."));
 
         inventory.setItem(30, item(Material.RED_DYE, "Stop",
                 outpost.running() ? "Stop this outpost immediately." : "Already stopped.",
@@ -144,7 +141,7 @@ public final class OutpostGuiService {
                 armed ? "Click again within 10 seconds to permanently delete." : "First click arms deletion.",
                 "This does not alter the world selection itself."));
 
-        if (outpost.channel().equalsIgnoreCase("loot")) inventory.setItem(22, item(Material.CHEST, "Loot Table", "Configure reward items and maximum drops."));
+        if (outpost.channel().equalsIgnoreCase("loot")) inventory.setItem(22, item(Material.CHEST, "Loot Table", "Each configured stack drops once per capture."));
         inventory.setItem(49, item(Material.ARROW, "Back"));
         player.openInventory(inventory);
     }
@@ -154,7 +151,7 @@ public final class OutpostGuiService {
         if (outpost == null) return;
 
         Inventory inventory = Bukkit.createInventory(new ChannelHolder(id), 54,
-                Component.text("Choose Channel - " + id));
+                Component.text("Reward Channels - " + id));
         fill(inventory);
 
         int[] slots = {10,12,14,16,28,30};
@@ -164,7 +161,8 @@ public final class OutpostGuiService {
                     "ID: " + channel.id(),
                     channel.description(),
                     "",
-                    outpost.channel().equalsIgnoreCase(channel.id()) ? "CURRENT CHANNEL" : "Click to select."));
+                    channel.id().equals("loot") ? "Click to enable loot fountain." : "Current: "+ (plugin.rewards(outpost).containsKey(channel.id())?"x"+MiraOutpostsPlugin.format(plugin.rewards(outpost).get(channel.id())):"Disabled"),
+                    "Click to edit; enter 0 to remove a boost."));
         }
 
         inventory.setItem(32, item(Material.NAME_TAG, "Custom Channel",
@@ -180,27 +178,21 @@ public final class OutpostGuiService {
         Inventory inventory = Bukkit.createInventory(new LootHolder(id), 36, Component.text("Loot KOTH - " + id));
         List<ItemStack> rewards = plugin.lootItems(id);
         for (int i = 0; i < Math.min(27, rewards.size()); i++) inventory.setItem(i, rewards.get(i));
-        inventory.setItem(27, item(Material.RED_DYE, "Decrease Maximum"));
-        inventory.setItem(29, item(Material.PAPER, "Maximum: " + plugin.lootMaximum(id)));
-        inventory.setItem(31, item(Material.LIME_DYE, "Increase Maximum"));
+        inventory.setItem(29, item(Material.PAPER, "Fixed Loot", "Every configured stack drops once."));
         inventory.setItem(35, item(Material.ARROW, "Save and Back"));
         player.openInventory(inventory);
     }
 
     void editLoot(Player player, LootHolder holder, Inventory inventory, int slot, ItemStack source) {
         if (!player.hasPermission("miraoutposts.admin")) return;
-        int maximum = plugin.lootMaximum(holder.id());
         if (slot >= 0 && slot < 27) inventory.setItem(slot, source == null || source.getType().isAir() ? null : source.clone());
-        else if (slot == 27) maximum = Math.max(1, maximum - 1);
-        else if (slot == 31) maximum = Math.min(64, maximum + 1);
         else if (slot != 35) return;
         List<ItemStack> rewards = new ArrayList<>();
         for (int i = 0; i < 27; i++) {
             ItemStack reward = inventory.getItem(i);
             if (reward != null && !reward.getType().isAir()) rewards.add(reward.clone());
         }
-        plugin.saveLoot(holder.id(), rewards, maximum, player);
-        inventory.setItem(29, item(Material.PAPER, "Maximum: " + maximum));
+        plugin.saveLoot(holder.id(), rewards, player);
         if (slot == 35) Bukkit.getScheduler().runTask(plugin, () -> openEditor(player, holder.id()));
     }
 
@@ -296,6 +288,7 @@ public final class OutpostGuiService {
 
     void handleInput(Player player, String text, PendingInput input) {
         clearPending(player.getUniqueId());
+        if(!player.hasPermission("miraoutposts.admin"))return;
         if (text.equalsIgnoreCase("cancel")) {
             plugin.msg(player, "&eInput cancelled.");
             if (input.outpostId() != null) openEditor(player, input.outpostId());
@@ -335,6 +328,12 @@ public final class OutpostGuiService {
                                 outpost.scheduleIntervalSeconds(), minutes * 60L, player);
                     }
                     openEditor(player, input.outpostId());
+                }
+                case REWARD -> {
+                    String[] parts=text.trim().toLowerCase(Locale.ROOT).split("\\s+");
+                    if(parts.length!=2||!parts[0].matches("[a-z0-9_-]{1,64}")||parts[0].equals("loot")){plugin.msg(player,"&cUse channel multiplier (0 removes).");}
+                    else{double multiplier=Double.parseDouble(parts[1]);if(!Double.isFinite(multiplier)||(multiplier!=0&&(multiplier<1||multiplier>plugin.maxMultiplier())))plugin.msg(player,"&cInvalid multiplier.");else plugin.setReward(input.outpostId(),parts[0],multiplier==0?null:multiplier,player);}
+                    openChannels(player,input.outpostId());
                 }
                 case CUSTOM_CHANNEL -> {
                     String channel = MiraOutpostsPlugin.sanitizeChannel(text);
@@ -394,7 +393,7 @@ public final class OutpostGuiService {
         for (int i = 0; i < inventory.getSize(); i++) inventory.setItem(i, filler);
     }
 
-    enum InputType { CREATE_ID, CAPTURE_SECONDS, MULTIPLIER, RUN_MINUTES, CUSTOM_CHANNEL }
+    enum InputType { CREATE_ID, CAPTURE_SECONDS, MULTIPLIER, RUN_MINUTES, CUSTOM_CHANNEL, REWARD }
     record PendingInput(InputType type, String outpostId) { }
     record DeleteArm(String id, long expiresAt) { }
     record ScheduleOption(long seconds, Material icon, String name) { }
