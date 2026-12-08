@@ -336,11 +336,24 @@ public class MiraOutpostsPlugin extends JavaPlugin {
                 Map.of("intervalSeconds", Long.toString(interval), "runSeconds", Long.toString(run)));
     }
 
+    long protectionRemaining(String id){return Math.max(0,(protectedUntil.getOrDefault(id,0L)-System.currentTimeMillis()+999)/1000);}
+    void setReward(String id,String channel,Double multiplier,Player actor){
+        Outpost outpost=outposts.get(id);
+        if(outpost==null||!actor.hasPermission("miraoutposts.admin")||channel==null||!channel.matches("[a-z0-9_-]{1,64}")||channel.equals("loot"))return;
+        if(multiplier!=null&&(!Double.isFinite(multiplier)||multiplier<1||multiplier>maxMultiplier()))return;
+        Map<String,Double> next=rewards(outpost);
+        if(multiplier==null)next.remove(channel);else next.put(channel,multiplier);
+        String base="outpost-settings."+id+".rewards";
+        getConfig().set(base,null);var section=getConfig().createSection(base);next.forEach(section::set);
+        saveConfig();
+        audit("OUTPOST_REWARD_CHANGED",actor,outpost,Map.of("channel",channel,"multiplier",multiplier==null?"removed":multiplier.toString()));
+    }
     void updateCaptureSeconds(String id, int seconds, Player actor) {
         Outpost current = outposts.get(id);
         if (current == null) return;
         int safe = Math.max(5, Math.min(getConfig().getInt("creation.max-capture-seconds", 3600), seconds));
         outposts.put(id, current.withCaptureSeconds(safe));
+        getConfig().set("outpost-settings."+id+".capture-seconds",safe);saveConfig();
         captures.remove(id);
         save();
         audit("OUTPOST_CAPTURE_TIME_CHANGED", actor, current, Map.of("seconds", Integer.toString(safe)));
@@ -521,16 +534,13 @@ public class MiraOutpostsPlugin extends JavaPlugin {
         return result;
     }
 
-    int lootMaximum(String id) {
-        return Math.max(1, Math.min(64, getConfig().getInt(lootPath(id) + ".maximum", 8)));
-    }
 
-    void saveLoot(String id, List<org.bukkit.inventory.ItemStack> items, int maximum, Player actor) {
+    void saveLoot(String id, List<org.bukkit.inventory.ItemStack> items, Player actor) {
         if (!actor.hasPermission("miraoutposts.admin") || !outposts.containsKey(id)) return;
         getConfig().set(lootPath(id) + ".items", items.stream().limit(27).map(org.bukkit.inventory.ItemStack::clone).toList());
-        getConfig().set(lootPath(id) + ".maximum", Math.max(1, Math.min(64, maximum)));
+        getConfig().set(lootPath(id) + ".maximum", null);
         saveConfig();
-        audit("OUTPOST_LOOT_CHANGED", actor, outposts.get(id), Map.of("entries", Integer.toString(items.size()), "maximum", Integer.toString(maximum)));
+        audit("OUTPOST_LOOT_CHANGED", actor, outposts.get(id), Map.of("entries", Integer.toString(items.size())));
     }
 
     private void releaseLoot(Outpost outpost) {
@@ -746,15 +756,15 @@ public class MiraOutpostsPlugin extends JavaPlugin {
                 Map.of("active", String.join(",", active), "nextRotationAt", Long.toString(nextRotationAt)));
     }
 
-    private int captureDuration(Outpost o) { return Math.max(5,Math.min(3600,getConfig().getInt("outpost-settings."+o.id()+".capture-seconds",o.captureSeconds()))); }
-    private Map<String,Double> rewards(Outpost o) {
+    int captureDuration(Outpost o) { return Math.max(5,Math.min(3600,getConfig().getInt("outpost-settings."+o.id()+".capture-seconds",o.captureSeconds()))); }
+    Map<String,Double> rewards(Outpost o) {
         var result=new TreeMap<String,Double>();
         var section=getConfig().getConfigurationSection("outpost-settings."+o.id()+".rewards");
         if(section==null){if(!o.channel().equalsIgnoreCase("loot"))result.put(o.channel().toLowerCase(Locale.ROOT),o.multiplier());return result;}
         for(String key:section.getKeys(false)){double value=section.getDouble(key,1D);if(Double.isFinite(value)&&value>=1&&value<=maxMultiplier()&&!key.equalsIgnoreCase("loot"))result.put(sanitizeChannel(key),value);}
         return result;
     }
-    private String rewardLabel(Outpost outpost) {
+    String rewardLabel(Outpost outpost) {
         if (getConfig().isConfigurationSection("outpost-settings."+outpost.id()+".rewards")) { String result=rewards(outpost).entrySet().stream().map(e->"x"+format(e.getValue())+" "+e.getKey()).collect(java.util.stream.Collectors.joining(", ")); return outpost.channel().equalsIgnoreCase("loot")?"a loot fountain"+(result.isEmpty()?"":" and "+result):result.isEmpty()?"no configured boosts":result; }
         if (outpost.channel().equalsIgnoreCase("loot")) return "a loot fountain";
         ChannelExample example = CHANNELS.stream()
