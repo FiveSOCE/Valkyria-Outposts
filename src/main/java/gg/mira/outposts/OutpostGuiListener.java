@@ -114,8 +114,8 @@ public final class OutpostGuiListener implements Listener {
             case 12 -> gui.prompt(player, OutpostGuiService.InputType.CAPTURE_SECONDS, id,
                     "&eType the new capture time in seconds.");
             case 14 -> gui.openChannels(player, id);
-            case 16 -> gui.prompt(player, OutpostGuiService.InputType.MULTIPLIER, id,
-                    "&eType the new reward multiplier.");
+            case 16 -> gui.prompt(player, OutpostGuiService.InputType.REWARD, id,
+                    "&eType channel multiplier, e.g. xp 1.5. Use 0 to remove.");
             case 22 -> Bukkit.getScheduler().runTask(gui.plugin(), () -> gui.openLoot(player, id));
             case 28 -> {
                 if (gui.plugin().startOutpost(id, false, player)) gui.plugin().msg(player, "&aOutpost started.");
@@ -152,16 +152,15 @@ public final class OutpostGuiListener implements Listener {
             return;
         }
         if (raw == 32) {
-            gui.prompt(player, OutpostGuiService.InputType.CUSTOM_CHANNEL, holder.id(),
-                    "&eType the custom channel ID.");
+            gui.prompt(player, OutpostGuiService.InputType.REWARD, holder.id(),
+                    "&eType channel multiplier, e.g. xp 1.5. Use 0 to remove.");
             return;
         }
 
         String channel = gui.channelAt(raw);
         if (channel != null) {
-            gui.plugin().updateChannel(holder.id(), channel, player);
-            gui.plugin().msg(player, "&aChannel set to &f" + channel + "&a.");
-            gui.openEditor(player, holder.id());
+            if(channel.equals("loot")){gui.plugin().updateChannel(holder.id(),channel,player);gui.openEditor(player,holder.id());}
+            else gui.prompt(player,OutpostGuiService.InputType.REWARD,holder.id(),"&eType "+channel+" multiplier (e.g. "+channel+" 1.5). Use 0 to remove.");
         }
     }
 
