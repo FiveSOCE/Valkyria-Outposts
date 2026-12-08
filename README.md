@@ -9,7 +9,7 @@ FAWE-defined scheduled faction capture events with GUI administration and live b
 | **Paper 1.18.2** | 17 | `MiraOutposts_1.18.2.jar` | [Download 1.18.2 JAR](https://github.com/FiveSOCE/Valkyria-Outposts/releases/download/dev-1.18.2/MiraOutposts_1.18.2.jar) |
 | **Paper 1.21.11–26.3** | Java 21 baseline; Paper 26.3 requires Java 25 | `ValkyriaOutposts_1.21.11-26.3.jar` | [Download modern JAR](https://github.com/FiveSOCE/Valkyria-Outposts/releases/download/valkyria-modern-1.21.11-26.3/ValkyriaOutposts_1.21.11-26.3.jar) |
 
-**Build status:** Updated modern release published by [CI run 47574949931](https://github.com/FiveSOCE/Valkyria-Outposts/actions/runs/47574949931), source `35c1623`. In-game testing remains outstanding.
+**Build status:** Source `58121b5` passed [CI run 47954426497](https://github.com/FiveSOCE/Valkyria-Outposts/actions/runs/47954426497); published asset SHA-256: `ea559ef55cafa2f5bcdc15252c8ab9bc4fc02146dc030b95cc9b7327777f1f37`.
 
 **Installation:** Back up plugin data, remove older JAR copies and install only the build matching your server. Never install both builds together.
 
@@ -17,7 +17,7 @@ FAWE-defined scheduled faction capture events with GUI administration and live b
 
 ## Requirements
 
-- Paper 1.21.11 through 26.2
+- Paper 1.21.11 through 26.3
 - Java 21
 - MiraCore
 - MiraFactions
@@ -33,7 +33,7 @@ FAWE supplies the WorldEdit API/selection system and replaces the old radius/coo
 2. Run `/outpost`.
 3. Click **Create From FAWE Selection**.
 4. Enter the outpost ID in chat.
-5. Configure capture time, multiplier channel, multiplier value and schedule in the editor.
+5. Configure capture time, reward channels, individual multipliers and schedule in the editor.
 6. Start the outpost manually or configure automatic rotation/scheduling.
 
 The selected X/Z footprint defines the capture zone; Y is intentionally ignored so players can capture anywhere vertically inside that footprint.
@@ -54,8 +54,7 @@ Each outpost editor supports:
 
 - replacing the FAWE region
 - capture time
-- reward/multiplier channel
-- multiplier value
+- independent reward channels and multipliers
 - manual start/stop
 - repeating schedule
 - scheduled run length
@@ -70,7 +69,7 @@ Starting an outpost:
 
 - marks it RUNNING
 - clears old capture progress
-- begins the new contest unclaimed
+- retains existing ownership
 - enables boss-bar/capture processing
 - enables the eventual owner's configured multiplier
 
@@ -88,11 +87,11 @@ Stopping an outpost:
 
 Only RUNNING outposts can be captured.
 
-- no faction present → progress resets by default
+- no faction present → progress resets
 - exactly one eligible non-owner faction → capture progresses
-- multiple factions → CONTESTED
+- multiple factions → CONTESTED; pause while the capturing faction remains present
 - current owner present → CONTROLLED
-- configured capture time reached → ownership changes
+- configured capture time reached → ownership changes; default 30 seconds of capture protection
 
 `OutpostCapturedEvent` fires after a successful ownership change.
 
@@ -210,3 +209,8 @@ Old v0.1.x radius-based outposts are converted to equivalent rectangular X/Z reg
 ## Migration compatibility
 
 Legacy Java API and event classes, permission nodes, capture regions, faction ownership and rotation data remain supported. Existing files are copied without overwriting destination files. Conflicting initial outpost databases block migration. Back up both directories and never install both JARs. Verify capture regions and rotations on staging.
+
+
+## Multiple rewards and directional travel
+
+Use Reward Channels or Custom Reward in the editor, then enter `xp 1.5` (example) or `xp 0` to remove a boost. Multiple channels can coexist. Per-outpost settings override default capture time and protection; the GUI displays remaining protection when opened. Loot KOTH drops every configured stack once; the random maximum setting is obsolete. `/outpost <direction>` and `/o <direction>` use configured north/south/east/west warps. Ownership persists across stop/start while boosts are inactive when stopped.
