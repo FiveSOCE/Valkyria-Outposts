@@ -59,7 +59,6 @@ warps:
 
 # Type defaults (per-outpost rewards override these values).
 types:
-  gladius-key-id: gladius
   mob:
     mob_drops: 1.25
   farm:

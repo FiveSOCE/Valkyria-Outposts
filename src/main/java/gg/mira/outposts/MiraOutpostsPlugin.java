@@ -312,7 +312,7 @@ public class MiraOutpostsPlugin extends JavaPlugin {
     boolean stopOutpost(String id, Player actor, boolean scheduled) {
         Outpost current = outposts.get(id);
         if (current == null || !current.running()) return false;
-        if(scheduled && protectionRemaining(id)>0 && !type(current).equals("loot"))return false;
+        if(protectionRemaining(id)>0 && actor==null && !type(current).equals("loot"))return false;
 
         Outpost updated = current.withRuntime(false, current.ownerId(), current.ownerName(),
                 current.nextStartAt(), 0L);
@@ -345,13 +345,13 @@ public class MiraOutpostsPlugin extends JavaPlugin {
                 Map.of("intervalSeconds", Long.toString(interval), "runSeconds", Long.toString(run)));
     }
 
-    long protectionRemaining(String id){return Math.max(0,(protectedUntil.getOrDefault(id,0L)-System.currentTimeMillis()+999)/1000);}
+    long protectionRemaining(String id){Outpost o=outposts.get(id);if(o==null||type(o).equals("loot"))return 0;return Math.max(0,(protectedUntil.getOrDefault(id,0L)-System.currentTimeMillis()+999)/1000);}
     void setReward(String id,String channel,Double multiplier,Player actor){
         Outpost outpost=outposts.get(id);
-        if(outpost==null||!actor.hasPermission("miraoutposts.admin")||channel==null||!channel.matches("[a-z0-9_-]{1,64}")||channel.equals("loot"))return;
+        if(outpost==null||!actor.hasPermission("miraoutposts.admin")||channel==null||!rewards(outpost).containsKey(channel))return;
         if(multiplier!=null&&(!Double.isFinite(multiplier)||multiplier<1||multiplier>maxMultiplier()))return;
         Map<String,Double> next=rewards(outpost);
-        if(multiplier==null)next.remove(channel);else next.put(channel,multiplier);
+        if(multiplier==null)next.put(channel,1D);else next.put(channel,multiplier);
         String base="outpost-settings."+id+".rewards";
         getConfig().set(base,null);var section=getConfig().createSection(base);next.forEach(section::set);
         saveConfig();
@@ -520,7 +520,7 @@ public class MiraOutpostsPlugin extends JavaPlugin {
                 "previousOwner", previous.ownerId() == null ? "unclaimed" : previous.ownerId().toString()));
 
         if (type(captured).equals("loot")) releaseLoot(captured);
-        else { dropGladius(captured); dispatchCaptureRewards(captured, previous, capture); }
+        else { dropCaptureItem(captured); dispatchCaptureRewards(captured, previous, capture); }
 
         broadcast("&e&l" + capture.factionName()
                 + " &7Has captured &a&l" + captured.id()
@@ -785,19 +785,21 @@ public class MiraOutpostsPlugin extends JavaPlugin {
     double localBoost(UUID player,String channel) {
         return factions.factionId(player).map(id->factionMultiplier(id,channel)).orElse(1D);
     }
-    private void dropGladius(Outpost o) {
-        Location origin=outpostPresentationLocation(o);if(origin==null)return;
-        org.bukkit.plugin.Plugin crates=Bukkit.getPluginManager().getPlugin("ValkyriaCrates");
-        if(crates==null)crates=Bukkit.getPluginManager().getPlugin("MiraCrates");
-        if(crates==null||!crates.isEnabled()){getLogger().warning("Cannot drop Gladius key: Crates unavailable");return;}
-        try {
-            Class<?> cls=Class.forName("com.mira.crates.api.MiraCratesApi",true,crates.getClass().getClassLoader());
-            Object provider=Bukkit.getServicesManager().load(cls);
-            if(provider==null)throw new IllegalStateException("Crates API not registered");
-            Object value=cls.getMethod("createKey",String.class,int.class).invoke(provider,getConfig().getString("types.gladius-key-id","gladius"),1);
-            if(value instanceof Optional<?> opt && opt.orElse(null) instanceof org.bukkit.inventory.ItemStack item)origin.getWorld().dropItemNaturally(origin,item);
-            else getLogger().warning("Gladius key is missing or virtual; configure a physical key ID.");
-        }catch(Exception ex){getLogger().warning("Cannot drop Gladius key: "+ex.getMessage());}
+    org.bukkit.inventory.ItemStack captureItem(String id) {
+        var item=getConfig().getItemStack("capture-items."+id.replace(".","_dot_"));
+        return item==null?null:item.clone();
+    }
+    void saveCaptureItem(String id,org.bukkit.inventory.ItemStack item,Player actor) {
+        if(!actor.hasPermission("miraoutposts.admin")||!outposts.containsKey(id))return;
+        getConfig().set("capture-items."+id.replace(".","_dot_"),item==null?null:item.clone());
+        saveConfig();
+        audit("OUTPOST_CAPTURE_ITEM_CHANGED",actor,outposts.get(id),Map.of("item",item==null?"none":item.getType().name()));
+    }
+    private void dropCaptureItem(Outpost o) {
+        var item=captureItem(o.id());
+        if(item==null||item.getType().isAir())return;
+        Location origin=outpostPresentationLocation(o);
+        if(origin!=null)origin.getWorld().dropItemNaturally(origin,item);
     }
 
     int captureDuration(Outpost o) { return Math.max(5,Math.min(3600,getConfig().getInt("outpost-settings."+o.id()+".capture-seconds",o.captureSeconds()))); }

@@ -49,6 +49,9 @@ final class OutpostRotationService {
             return false;
         }
 
+        if(ids.stream().anyMatch(id->plugin.outpostInternal(id).running()&&plugin.protectionRemaining(id)>0)){
+            nextRotationAt=System.currentTimeMillis()+60_000L;save();return false;
+        }
         for (String id : ids) {
             var outpost = plugin.outpostInternal(id);
             if (outpost != null && outpost.running()) plugin.stopOutpost(id, actor, true);

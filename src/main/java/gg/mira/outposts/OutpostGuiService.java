@@ -143,6 +143,7 @@ public final class OutpostGuiService {
                 "This does not alter the world selection itself."));
 
         if (plugin.type(outpost).equals("loot")) inventory.setItem(22, item(Material.CHEST, "Loot Table", "Every stack drops on capture and every 10 minutes."));
+        else inventory.setItem(22,item(Material.TRIPWIRE_HOOK,"Capture Key / Item Drop","Click to configure the physical reward."));
         inventory.setItem(49, item(Material.ARROW, "Back"));
         player.openInventory(inventory);
     }
@@ -155,30 +156,35 @@ public final class OutpostGuiService {
                 Component.text("Reward Channels - " + id));
         fill(inventory);
 
-        int[] slots = {10,12,14,16,28,30};
-        for (int i = 0; i < MiraOutpostsPlugin.CHANNELS.size(); i++) {
-            MiraOutpostsPlugin.ChannelExample channel = MiraOutpostsPlugin.CHANNELS.get(i);
-            inventory.setItem(slots[i], item(channel.icon(), channel.name(),
-                    "ID: " + channel.id(),
-                    channel.description(),
-                    "",
-                    channel.id().equals("loot") ? "Click to enable loot fountain." : "Current: "+ (plugin.rewards(outpost).containsKey(channel.id())?"x"+MiraOutpostsPlugin.format(plugin.rewards(outpost).get(channel.id())):"Disabled"),
-                    "Click to edit; enter 0 to remove a boost."));
+        List<String> channels=new ArrayList<>(plugin.rewards(outpost).keySet());
+        int[] slots={10,12,14,16,28,30};
+        for(int i=0;i<channels.size();i++){
+            String channel=channels.get(i);
+            inventory.setItem(slots[i],item(Material.EMERALD,channel,"Current: x"+MiraOutpostsPlugin.format(plugin.rewards(outpost).get(channel)),"Click to edit; 0 resets to x1."));
         }
-
-        inventory.setItem(32, item(Material.NAME_TAG, "Custom Channel",
-                "For future/custom integrations.",
-                "Click and type a channel ID in chat.",
-                "A custom ID only has an effect if another plugin consumes it."));
-        inventory.setItem(49, item(Material.ARROW, "Back"));
+        inventory.setItem(49,item(Material.ARROW,"Back"));
         player.openInventory(inventory);
     }
 
+    public record KeyHolder(String id) implements InventoryHolder { public Inventory getInventory(){return null;} }
+    public void openKey(Player player,String id){
+        if(!player.hasPermission("miraoutposts.admin")||plugin.outpostInternal(id)==null)return;
+        Inventory inv=Bukkit.createInventory(new KeyHolder(id),27,Component.text("Capture Key / Item Drop"));
+        fill(inv);inv.setItem(13,plugin.captureItem(id));
+        inv.setItem(4,item(Material.PAPER,"Capture reward","Click a physical item in your inventory to copy it.","One item per capture.","Right-click the centre to clear."));
+        inv.setItem(26,item(Material.ARROW,"Back"));player.openInventory(inv);
+    }
+    void editKey(Player player,KeyHolder holder,Inventory inventory,ItemStack source){
+        if(!player.hasPermission("miraoutposts.admin"))return;
+        ItemStack copy=source==null||source.getType().isAir()?null:source.clone();
+        if(copy!=null)copy.setAmount(1);
+        plugin.saveCaptureItem(holder.id(),copy,player);inventory.setItem(13,copy);
+    }
     public void openTypes(Player player,String id){
         Inventory inv=Bukkit.createInventory(new TypeHolder(id),27,Component.text("Select Outpost Type"));
         fill(inv);
-        inv.setItem(11,item(Material.SPAWNER,"Mob Outpost","Mob drops, Gladius key, 30-minute protection"));
-        inv.setItem(13,item(Material.WHEAT,"Farm Outpost","Crop yield, crop sell, XP, Gladius key, 30-minute protection"));
+        inv.setItem(11,item(Material.SPAWNER,"Mob Outpost","Mob drops, configured capture item, 30-minute protection"));
+        inv.setItem(13,item(Material.WHEAT,"Farm Outpost","Crop yield, crop sell, XP, configured capture item, 30-minute protection"));
         inv.setItem(15,item(Material.CHEST,"Loot KOTH","Loot every 10 minutes; no protection"));
         inv.setItem(26,item(Material.ARROW,"Back"));player.openInventory(inv);
     }
@@ -283,13 +289,11 @@ public final class OutpostGuiService {
         return actual >= 0 && actual < all.size() ? all.get(actual).id() : null;
     }
 
-    String channelAt(int rawSlot) {
-        int[] slots = {10,12,14,16,28,30};
-        for (int i = 0; i < slots.length; i++) {
-            if (slots[i] == rawSlot && i < MiraOutpostsPlugin.CHANNELS.size()) {
-                return MiraOutpostsPlugin.CHANNELS.get(i).id();
-            }
-        }
+    String channelAt(String id,int rawSlot) {
+        var outpost=plugin.outpostInternal(id);if(outpost==null)return null;
+        List<String> channels=new ArrayList<>(plugin.rewards(outpost).keySet());
+        int[] slots={10,12,14,16,28,30};
+        for(int i=0;i<channels.size();i++)if(slots[i]==rawSlot)return channels.get(i);
         return null;
     }
 
