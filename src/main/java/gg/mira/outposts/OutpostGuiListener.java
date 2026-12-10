@@ -25,14 +25,24 @@ public final class OutpostGuiListener implements Listener {
                 && !(holder instanceof OutpostGuiService.EditorHolder)
                 && !(holder instanceof OutpostGuiService.ChannelHolder)
                 && !(holder instanceof OutpostGuiService.ScheduleHolder)
-                && !(holder instanceof OutpostGuiService.LootHolder)) {
+                && !(holder instanceof OutpostGuiService.LootHolder)
+                && !(holder instanceof OutpostGuiService.TypeHolder)) {
             return;
         }
 
         event.setCancelled(true);
         int raw = event.getRawSlot();
+        if(raw>=event.getView().getTopInventory().getSize() && holder instanceof OutpostGuiService.LootHolder loot){
+            if(player.hasPermission("miraoutposts.admin"))gui.copyLoot(player,loot,event.getView().getTopInventory(),event.getCurrentItem());return;
+        }
         if (raw < 0 || raw >= event.getView().getTopInventory().getSize()) return;
 
+        if(holder instanceof OutpostGuiService.TypeHolder type){
+            if(!player.hasPermission("miraoutposts.admin"))return;
+            String value=switch(raw){case 11->"mob";case 13->"farm";case 15->"loot";default->null;};
+            if(value!=null)gui.plugin().setType(type.id(),value,player);
+            if(value!=null||raw==26)Bukkit.getScheduler().runTask(gui.plugin(),()->gui.openEditor(player,type.id()));return;
+        }
         if (holder instanceof OutpostGuiService.LootHolder loot) {
             if (event.getClick() != org.bukkit.event.inventory.ClickType.LEFT && event.getClick() != org.bukkit.event.inventory.ClickType.RIGHT) return;
             gui.editLoot(player, loot, event.getView().getTopInventory(), raw, event.getClick() == org.bukkit.event.inventory.ClickType.RIGHT ? null : event.getCursor());
@@ -113,6 +123,7 @@ public final class OutpostGuiListener implements Listener {
             }
             case 12 -> gui.prompt(player, OutpostGuiService.InputType.CAPTURE_SECONDS, id,
                     "&eType the new capture time in seconds.");
+            case 13 -> Bukkit.getScheduler().runTask(gui.plugin(),()->gui.openTypes(player,id));
             case 14 -> gui.openChannels(player, id);
             case 16 -> gui.prompt(player, OutpostGuiService.InputType.REWARD, id,
                     "&eType channel multiplier, e.g. xp 1.5. Use 0 to remove.");
@@ -190,7 +201,7 @@ public final class OutpostGuiListener implements Listener {
                 || holder instanceof OutpostGuiService.EditorHolder
                 || holder instanceof OutpostGuiService.ChannelHolder
                 || holder instanceof OutpostGuiService.ScheduleHolder
-                || holder instanceof OutpostGuiService.LootHolder) {
+                || holder instanceof OutpostGuiService.LootHolder || holder instanceof OutpostGuiService.TypeHolder) {
             event.setCancelled(true);
         }
     }

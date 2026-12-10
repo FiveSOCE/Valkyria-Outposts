@@ -56,3 +56,13 @@ warps:
   south: south
   east: east
   west: west
+
+# Type defaults (per-outpost rewards override these values).
+types:
+  gladius-key-id: gladius
+  mob:
+    mob_drops: 1.25
+  farm:
+    crop_yield: 1.25
+    crop_sell: 1.25
+    xp: 1.25

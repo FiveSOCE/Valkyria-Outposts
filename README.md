@@ -214,3 +214,6 @@ Legacy Java API and event classes, permission nodes, capture regions, faction ow
 ## Multiple rewards and directional travel
 
 Use Reward Channels or Custom Reward in the editor, then enter `xp 1.5` (example) or `xp 0` to remove a boost. Multiple channels can coexist. Per-outpost settings override default capture time and protection; the GUI displays remaining protection when opened. Loot KOTH drops every configured stack once; the random maximum setting is obsolete. `/outpost <direction>` and `/o <direction>` use configured north/south/east/west warps. Ownership persists across stop/start while boosts are inactive when stopped.
+
+## Typed outposts
+Select Mob, Farm or Loot KOTH in the editor while stopped. Mob and Farm protect ownership for 30 minutes and drop one physical Gladius key on capture (configure `types.gladius-key-id`). Loot KOTH has no protection and drops its fixed table on capture and every 10 minutes of uninterrupted running ownership. Click items in your own inventory to copy loot templates; right-click to remove. Default boosts are x1.25, configurable. Twilight Zone spawner integration is deferred. Crop sale pricing requires a shop consumer of `crop_sell`.

@@ -110,6 +110,7 @@ public final class OutpostGuiService {
                 "",
                 "Click and type a new value in chat."));
 
+        inventory.setItem(13,item(Material.COMPASS,"Outpost Type",plugin.type(outpost),"Click to select Mob, Farm or Loot KOTH."));
         inventory.setItem(14, item(Material.HOPPER, "Reward Channels",
                 plugin.rewardLabel(outpost),
                 "Click to add, edit or remove individual boosts."));
@@ -141,7 +142,7 @@ public final class OutpostGuiService {
                 armed ? "Click again within 10 seconds to permanently delete." : "First click arms deletion.",
                 "This does not alter the world selection itself."));
 
-        if (outpost.channel().equalsIgnoreCase("loot")) inventory.setItem(22, item(Material.CHEST, "Loot Table", "Each configured stack drops once per capture."));
+        if (plugin.type(outpost).equals("loot")) inventory.setItem(22, item(Material.CHEST, "Loot Table", "Every stack drops on capture and every 10 minutes."));
         inventory.setItem(49, item(Material.ARROW, "Back"));
         player.openInventory(inventory);
     }
@@ -173,16 +174,32 @@ public final class OutpostGuiService {
         player.openInventory(inventory);
     }
 
+    public void openTypes(Player player,String id){
+        Inventory inv=Bukkit.createInventory(new TypeHolder(id),27,Component.text("Select Outpost Type"));
+        fill(inv);
+        inv.setItem(11,item(Material.SPAWNER,"Mob Outpost","Mob drops, Gladius key, 30-minute protection"));
+        inv.setItem(13,item(Material.WHEAT,"Farm Outpost","Crop yield, crop sell, XP, Gladius key, 30-minute protection"));
+        inv.setItem(15,item(Material.CHEST,"Loot KOTH","Loot every 10 minutes; no protection"));
+        inv.setItem(26,item(Material.ARROW,"Back"));player.openInventory(inv);
+    }
+    public record TypeHolder(String id) implements InventoryHolder {
+        public Inventory getInventory(){return null;}
+    }
     public void openLoot(Player player, String id) {
         if (!player.hasPermission("miraoutposts.admin") || plugin.outpostInternal(id) == null) return;
         Inventory inventory = Bukkit.createInventory(new LootHolder(id), 36, Component.text("Loot KOTH - " + id));
         List<ItemStack> rewards = plugin.lootItems(id);
         for (int i = 0; i < Math.min(27, rewards.size()); i++) inventory.setItem(i, rewards.get(i));
-        inventory.setItem(29, item(Material.PAPER, "Fixed Loot", "Every configured stack drops once."));
+        inventory.setItem(29, item(Material.PAPER, "Fixed Loot", "Click an item in your inventory to copy it.", "Right-click a reward to remove it.", "Items are templates, not consumed."));
         inventory.setItem(35, item(Material.ARROW, "Save and Back"));
         player.openInventory(inventory);
     }
 
+    void copyLoot(Player player,LootHolder holder,Inventory inventory,ItemStack source){
+        if(source==null||source.getType().isAir())return;
+        for(int i=0;i<27;i++)if(inventory.getItem(i)==null||inventory.getItem(i).getType().isAir()){editLoot(player,holder,inventory,i,source);return;}
+        plugin.msg(player,"&cLoot table is full.");
+    }
     void editLoot(Player player, LootHolder holder, Inventory inventory, int slot, ItemStack source) {
         if (!player.hasPermission("miraoutposts.admin")) return;
         if (slot >= 0 && slot < 27) inventory.setItem(slot, source == null || source.getType().isAir() ? null : source.clone());
